@@ -474,27 +474,30 @@ if(/[?&]dev\b/.test(location.search)){
 
 // ---------- Выбивание оружия ----------
 // Сильное столкновение оружия с оружием: у кого импульс (масса × скорость) заметно меньше,
-// у того оружие отрывается и улетает; через 3 секунды оно само возвращается.
-const DISARM_SPEED=850,DISARM_RATIO=0.7,DISARM_TIME=3;
+// у того оружие отрывается и улетает; владелец должен добраться до свободного конца цепи.
+const DISARM_SPEED=850,DISARM_RATIO=0.7;
 let loose=[];
 ACH.push({id:'disarm10',name:'Разоружитель',desc:'Выбить оружие 10 раз',stat:'disarms',goal:10,coins:150});
-const canDisarm=f=>f.kind!=='bag'&&f.kind!=='dummy'&&!(f.disarmT>0)&&!(f.rearmT>time);
+const canDisarm=f=>f.kind!=='bag'&&f.kind!=='dummy'&&!f.droppedWeapon&&!(f.rearmT>time);
 function disarm(loser,winner){
   const h=loser.head,id=loser.weaponId,w=WEAPONS[id];
   if(loser.hookT>0){loser.hookT=0;h.im=1/w.mass}
   const[hvx,hvy]=vel(h),dx=h.x-winner.head.x,dy=h.y-winner.head.y,dl=Math.hypot(dx,dy)||1;
   setVel(h,hvx+dx/dl*500,hvy+dy/dl*500-200);
-  loose.push({weaponId:id,W:w,links:loser.links,head:h,chain:[...loser.links,h],body:loser.links[0]||h,spin:loser.spin,energy:loser.energy,trail:[],life:DISARM_TIME});
-  loser.savedWeapon=id;loser.weaponId=null;loser.links=[];loser.head=null;loser.chain=[loser.body];loser.trail=[];loser.disarmT=DISARM_TIME;
+  const drop={owner:loser,age:0,weaponId:id,W:w,links:loser.links,head:h,chain:[...loser.links,h],body:loser.links[0]||h,spin:loser.spin,energy:loser.energy,trail:[]};
+  loose.push(drop);loser.droppedWeapon=drop;
+  loser.weaponId=null;loser.links=[];loser.head=null;loser.chain=[loser.body];loser.trail=[];
   sparks(h.x,h.y,30,900);addP({type:'flash',x:h.x,y:h.y,life:0.18,max:0.18,size:90,rgb:'255,240,200'});addP({type:'ring',x:h.x,y:h.y,life:0.4,max:0.4,size:15,grow:600,rgb:w.rgb});
   sfx('clash',1);
   bigNums.push({x:loser.body.x,y:loser.body.y-60,vy:-40,age:0,life:1.6,tier:'word',word:'Обезоружен!',color:loser===player?'#ff6a5a':'#ffd36a',rot:0});
   if(loser===player||winner===player){hitStop=Math.max(hitStop,0.08);shake=Math.min(30,shake+12)}
   if(winner===player&&progressMode()){prof.disarms=(prof.disarms||0)+1;const m=mult();reward(30*m,5*m)}
 }
-function rearm(f){
-  f.disarmT=0;f.weaponId=f.savedWeapon;f.rearmT=time+1;
-  if(f.alive){f.buildWeapon();const h=f.head;addP({type:'ring',x:h.x,y:h.y,life:0.35,max:0.35,size:8,grow:260,rgb:f.W.rgb});addP({type:'flash',x:h.x,y:h.y,life:0.15,max:0.15,size:50,rgb:f.W.rgb});sfx('dash',0.4)}
+function pickUp(f,drop){
+  f.weaponId=drop.weaponId;f.links=drop.links;f.head=drop.head;f.chain=[f.body,...drop.chain];
+  f.bDir=undefined;f.bOm=0;f.spin=drop.spin;f.droppedWeapon=null;f.rearmT=time+1;
+  bigNums.push({x:f.body.x,y:f.body.y-48,vy:-32,age:0,life:0.85,tier:'word',word:'Подобрано',color:'#e4ce93',rot:0});
+  sfx('thud',0.42);
 }
 const _interact=interact;
 interact=function(A,B){
@@ -508,38 +511,49 @@ interact=function(A,B){
     else if(pre.pb<pre.pa*DISARM_RATIO&&canDisarm(B))disarm(B,A)}
 };
 const _sw=Fighter.prototype.setWeapon;
-Fighter.prototype.setWeapon=function(id){if(this.disarmT>0){this.savedWeapon=id;return}_sw.call(this,id)};
-const _tick2=tick;
-tick=function(f){_tick2(f);if(f.disarmT>0){f.disarmT-=DT;if(f.disarmT<=0)rearm(f)}};
+Fighter.prototype.setWeapon=function(id){if(!this.droppedWeapon)return _sw.call(this,id)};
+function restoreLoadout(f){
+  if(!f.droppedWeapon)return;
+  f.weaponId=f.droppedWeapon.weaponId;f.droppedWeapon=null;
+}
 const _kill2=kill;
-kill=function(vic,att){if(vic.disarmT>0){vic.weaponId=vic.savedWeapon;vic.disarmT=0}_kill2(vic,att)};
+kill=function(vic,att){restoreLoadout(vic);_kill2(vic,att)};
 const _resetMatch=resetMatch;
-resetMatch=function(){for(const f of fighters)if(f.disarmT>0){f.weaponId=f.savedWeapon;f.disarmT=0}loose=[];_resetMatch()};
+resetMatch=function(){for(const f of fighters)restoreLoadout(f);loose=[];_resetMatch()};
 const _startGame2=startGame;
 startGame=function(){loose=[];_startGame2()};
 const _botThink=botThink;
 botThink=function(f){
-  if(!(f.disarmT>0))return _botThink(f);
-  const b=f.body;let best=null,bd=1e9;
-  for(const o of fighters)if(o.alive&&o.team!==f.team){const d=Math.hypot(o.body.x-b.x,o.body.y-b.y);if(d<bd){bd=d;best=o}}
-  if(!best){f.ax=f.ay=0;return}
-  let dx=b.x-best.body.x,dy=b.y-best.body.y;const d=Math.hypot(dx,dy)||1;dx/=d;dy/=d;
-  const gx=clamp(b.x+dx*300,150,AW-150),gy=clamp(b.y+dy*300,150,AH-150);let ax=gx-b.x,ay=gy-b.y;const L=Math.hypot(ax,ay)||1;
-  f.ax=ax/L*MAXOFF*ACC;f.ay=ay/L*MAXOFF*ACC;f.look=[-dx,-dy];
-  if(bd<250&&Math.random()<DT*2)f.wantDash=true;
+  if(!f.droppedWeapon)return _botThink(f);
+  const target=f.droppedWeapon.body,b=f.body;
+  let dx=target.x-b.x,dy=target.y-b.y;
+  const length=Math.hypot(dx,dy)||1,ux=dx/length,uy=dy/length;
+  for(const p of PILLARS){
+    const px=p.x-b.x,py=p.y-b.y,ahead=px*ux+py*uy,side=px*uy-py*ux;
+    const clearance=p.r+b.r+14;
+    if(ahead>0&&ahead<Math.min(length,clearance+130)&&Math.abs(side)<clearance){
+      const sign=side>=0?1:-1;
+      dx=px-sign*uy*clearance;dy=py+sign*ux*clearance;break;
+    }
+  }
+  const [vx,vy]=vel(b),ax=dx*26-vx*7,ay=dy*26-vy*7;
+  const scale=Math.min(1,AMAX/(Math.hypot(ax,ay)||1));
+  f.ax=ax*scale;f.ay=ay*scale;f.look=[ux,uy];f.wantFire=false;
 };
 const _step=step;
 step=function(){
   _step();
   for(const L of loose){
-    L.life-=DT;for(const p of L.links)integrate(p,0.992,0,GRAV);integrate(L.head,0.997,0,GRAV);
+    if(!L.owner.alive||L.owner.droppedWeapon!==L)continue;
+    L.age+=DT;for(const p of L.links)integrate(p,0.992,0,GRAV);integrate(L.head,0.997,0,GRAV);
     for(let it=0;it<6;it++)for(let i=0;i<L.chain.length-1;i++)rope(L.chain[i],L.chain[i+1],L.W.seg);
     for(const p of L.chain)bounds(p,0.4);pillars(L.head);
     const[vx,vy]=vel(L.head);L.spin+=Math.hypot(vx,vy)*0.004*DT;
     if(Math.random()<DT*15)addP({type:'ember',x:L.head.x+rnd(-8,8),y:L.head.y+rnd(-8,8),vy:rnd(-40,0),life:0.5,max:0.5,size:2,rgb:L.W.rgb});
-    if(L.life<=0)for(let i=0;i<8;i++)addP({type:'smoke',x:L.head.x,y:L.head.y,vx:rnd(-60,60),vy:rnd(-80,20),life:0.6,max:0.6,size:8,grow:30,drag:0.94,color:'60,54,70'});
+    if(L.age>=0.35&&Math.hypot(L.owner.body.x-L.body.x,L.owner.body.y-L.body.y)<L.owner.body.r+23)pickUp(L.owner,L);
   }
-  loose=loose.filter(L=>L.life>0);
+  loose=loose.filter(L=>L.owner.alive&&L.owner.droppedWeapon===L&&fighters.includes(L.owner));
+
 };
 const _render2=render;
 // летящее выбитое оружие рисуется поверх кадра в мировых координатах
@@ -547,10 +561,12 @@ render=function(dt){
   _render2(dt);
   if(!started)return;
   if(loose.length){ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);ctx.translate(VW/2,VH/2);ctx.scale(zoom,zoom);ctx.translate(-cam.x,-cam.y);
-    for(const L of loose){ctx.globalAlpha=clamp(L.life/0.5,0,1);ctx.save();drawChain(L);ctx.restore();drawHeadBase(L);ctx.globalCompositeOperation='lighter';drawHeadGlow(L);ctx.globalCompositeOperation='source-over'}
+    for(const L of loose){if(L.owner===player){ctx.strokeStyle='#e7c889';ctx.lineWidth=2;ctx.beginPath();ctx.arc(L.body.x,L.body.y,18+3*Math.sin(rt*5),0,Math.PI*2);ctx.stroke()}ctx.save();drawChain(L);ctx.restore();drawHeadBase(L);ctx.globalCompositeOperation='lighter';drawHeadGlow(L);ctx.globalCompositeOperation='source-over'}
     ctx.restore()}
-  if(player&&player.alive&&player.disarmT>0){ctx.setTransform(DPR,0,0,DPR,0,0);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`22px ${SLAV}`;ctx.lineWidth=4;ctx.strokeStyle='#1a0505';
-    const t='Оружие выбито · вернётся через '+player.disarmT.toFixed(1);ctx.strokeText(t,VW/2,VH-90);ctx.fillStyle='#ff8a6a';ctx.fillText(t,VW/2,VH-90)}
+  if(player&&player.alive&&player.droppedWeapon){ctx.setTransform(DPR,0,0,DPR,0,0);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font=`22px ${SLAV}`;ctx.lineWidth=4;ctx.strokeStyle='#1a0505';
+    const handle=player.droppedWeapon.body,angle=Math.atan2(handle.y-player.body.y,handle.x-player.body.x);
+    const arrow=['→','↘','↓','↙','←','↖','↑','↗'][(Math.round(angle/(Math.PI/4))+8)%8];
+    const t='Подберите цепь  '+arrow;ctx.strokeText(t,VW/2,VH-90);ctx.fillStyle='#ff8a6a';ctx.fillText(t,VW/2,VH-90)}
 };
 
 window.__armory={prof,ACH,levelOf,renderArmory,openArmory,bag:()=>BAG,reward,checkAch,save,bigNums,toasts,mult};

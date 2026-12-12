@@ -30,7 +30,7 @@ input[type=range]{width:260px;vertical-align:middle;accent-color:#d4b26a}
 .help{font-size:12.5px;color:#8f8573;margin-top:12px;line-height:1.65}
 b{color:#e9d8ae;font-weight:600}
 /* Graphical edition: muted stone, etched gold and warm steel. */
-#menu{background:radial-gradient(ellipse at 48% 30%,#1d241b88,#070b0aea 81%);padding:10px;box-sizing:border-box}
+#menu{background:linear-gradient(90deg,#090b10ab,#10131552,#090b10ab),url('art/forged/zal.webp') center/cover;padding:10px;box-sizing:border-box}
 #menu .panel{box-sizing:border-box;width:min(882px,96vw);background:linear-gradient(135deg,#1b241c,#151a16 56%,#101511);border:1px solid #756447;border-radius:3px;box-shadow:0 0 0 4px #111610,0 0 0 5px #444536,0 22px 70px #000c,inset 0 0 42px #080b084d}
 h1.logo{position:relative;line-height:1.12;max-width:none;margin:0 0 12px;text-align:center;padding:7px 10px 15px;font:400 clamp(33px,5.7vw,62px)/1.08 Georgia,serif;letter-spacing:.052em;color:#e3c997;border-bottom:1px solid #6c6145;text-shadow:0 2px 1px #080b08,0 0 23px #bb945333}
 h1.logo #ver{right:7px;bottom:7px;font-size:10px;letter-spacing:.1em;color:#a5987e}
@@ -75,7 +75,7 @@ input[type=text]{background:#121812;border-color:#53564a}
 <script>
 'use strict';
 // Версию повышать при каждом изменении игры и записывать в CHANGELOG.md
-const VERSION='2.4';
+const VERSION='2.5';
 // Набор оружия на клавишах 1/2/3 — его задаёт склад оружия (armory.js)
 function LOADOUT(){return window.getLoadout?window.getLoadout():['gira','shar','posoh']}
 document.title='Spiral Impact v'+VERSION;document.getElementById('ver').textContent='v'+VERSION;
@@ -188,11 +188,16 @@ function texTint(n,scale,tint,dark){const key=n+scale+tint+dark;if(TEXC[key])ret
   if(dark){x.fillStyle=`rgba(0,0,0,${dark})`;x.fillRect(0,0,w,h)}return TEXC[key]=c}
 // Арены: фон, общий свет (ambient), факелы. Фон — «небо» за ареной с лёгким параллаксом.
 const ARENAS=[
-  {id:'zal',name:'Каменный зал',desc:'факелы и руны',ambient:'rgb(96,88,120)',torches:true,rim:'255,170,100',grade:'rgba(255,140,70,0.16)',rock:'stone4',rockTint:'#8a7e96'},
+  {id:'zal',name:'Каменный зал',desc:'факелы и руны',dim:0.09,ambient:'rgb(207,200,192)',torches:true,rim:'255,170,100',grade:'rgba(255,140,70,0.16)',rock:'stone4',rockTint:'#8a7e96'},
   {id:'dyuny',name:'Закатные дюны',desc:'пустыня под кольцами планеты',ambient:'rgb(200,176,160)',dim:0.18,gen:genDunes,rim:'255,200,150',grade:'rgba(255,160,100,0.18)',rock:'stone3',rockTint:'#e0b898'},
   {id:'ostrova',name:'Небесные острова',desc:'облака и летающие скалы',ambient:'rgb(206,210,222)',dim:0.18,gen:genIslands,rim:'225,238,255',grade:'rgba(140,175,255,0.14)',rock:'stone2',rockTint:'#b8c0d0'}
 ];
 let ARENA=ARENAS[0];
+for(const arena of ARENAS){
+  const image=new Image();
+  image.onload=()=>{arena.plate=image;if(arena===ARENA)bakeArena(arena)};
+  image.src='art/forged/'+arena.id+'.webp';
+}
 const TEAMC={blue:'#5aa8ff',red:'#ff5262'};
 const WEAPONS={
   gira:{name:'Рунная гиря',desc:'тяжёлая, короткая цепь',type:'melee',links:6,seg:17,mass:3.2,r:19,thr:320,k:0.013,color:'#6fd8ff',rgb:'111,216,255'},
@@ -488,13 +493,32 @@ const ICONW={
   chakram:{img:'chakram',tip:[96,0],pom:[96,192],a:[96,96],len:2.8,spin:true}
 };
 const wSrc=n=>(window.__INLINE&&window.__INLINE['art/weapons/'+n+'.webp'])||'art/weapons/'+n+'.webp';
-for(const id in ICONW){const m=ICONW[id],i=new Image();i.onload=()=>{m.ok=true};i.src=wSrc(m.img);m.im=i;
+const forgedItems={
+  gira:['flange',2.45],bulava:['star',2.65],posoh:['lantern',2.4],
+  topor:['axe',2.85],mech:['sword',5.2],molot:['hammer',2.85]
+};
+for(const [id,[file,len]] of Object.entries(forgedItems)){
+  ICONW[id]={src:'art/forged/'+file+'.webp',tip:[128,5],pom:[128,251],a:[128,id==='mech'?201:128],len};
+}
+for(const id in ICONW){const m=ICONW[id],i=new Image();i.onload=()=>{m.ok=true};i.src=m.src||wSrc(m.img);m.im=i;
   m.ang=Math.atan2(m.tip[1]-m.pom[1],m.tip[0]-m.pom[0]);m.L=Math.hypot(m.tip[0]-m.pom[0],m.tip[1]-m.pom[1])}
 window.ICONW=ICONW;
 // рисует оружие так, что ось навершие→острие идёт по направлению цепи, а точка удара — в начале координат
-function iconWeapon(c,id,r,dir,alpha){const m=ICONW[id];if(!m||!m.ok)return false;const sc=m.len*r/m.L;
-  c.save();c.rotate(m.spin?dir:dir-m.ang);c.scale(sc,sc);if(alpha!=null)c.globalAlpha*=alpha;c.shadowColor='rgba(0,0,0,0.6)';c.shadowBlur=6/sc;c.shadowOffsetY=4/sc;
-  c.drawImage(m.im,-m.a[0],-m.a[1]);c.restore();return true}
+function stainedSprite(m){
+  if(m.stained)return m.stained;
+  const tile=document.createElement('canvas');tile.width=m.im.width;tile.height=m.im.height;
+  const g=tile.getContext('2d');g.drawImage(m.im,0,0);g.globalCompositeOperation='source-atop';
+  const random=bgRand(9327),w=tile.width,h=tile.height;
+  for(let i=0;i<80;i++){
+    const x=(.2+random()*.45)*w,y=random()*h*.55,r=(.006+random()*.034)*w;
+    g.fillStyle=i%4?'rgba(75,13,16,.65)':'rgba(148,39,33,.8)';
+    g.beginPath();g.ellipse(x,y,r*.58,r*(1+random()*2),-.36,0,Math.PI*2);g.fill();
+  }
+  m.stained=tile;return tile;
+}
+function iconWeapon(c,id,r,dir,alpha,stained=false){const m=ICONW[id];if(!m||!m.ok)return false;const sc=m.len*r/m.L;
+  c.save();c.rotate(m.spin?dir:dir-m.ang);c.scale(sc,sc);if(alpha!=null)c.globalAlpha*=alpha;c.shadowColor='rgba(0,0,0,0.6)';c.shadowBlur=2;c.shadowOffsetY=2;
+  c.drawImage(stained?stainedSprite(m):m.im,-m.a[0],-m.a[1]);c.restore();return true}
 // ---------- Форма оружия (этап 4) ----------
 // Обычное оружие — круг на конце цепи. Мечи режут отрезком-лезвием, молот бьёт широкой капсулой,
 // у цепи-секиры ранят и лезвия на цепи. Направление оружия — от последнего звена к голове.
@@ -539,7 +563,13 @@ function interact(A,B){
   if(A.alive&&B.alive){chainBladeHits(A,B);if(A.alive&&B.alive)chainBladeHits(B,A)}
   if(A.head&&B.head&&A.alive&&B.alive){const s=collide(A.head,B.head,0.8);
     if(s>250){const x=(A.head.x+B.head.x)/2,y=(A.head.y+B.head.y)/2;sparks(x,y,8+s/120|0,s*0.6);addP({type:'flash',x,y,life:0.12,max:0.12,size:30+s/40,rgb:'255,240,200'});sfx('clash',Math.min(1,s/1500));
-      if((A===player||B===player)&&s>700)hitStop=Math.max(hitStop,0.03)}}
+      if((A===player||B===player)&&s>700){
+        hitStop=Math.max(hitStop,.035);shake=Math.max(shake,Math.min(11,s/140));
+        if(time>(player.lastClashLabel??-1)+.65){
+          player.lastClashLabel=time;
+          nums.push({x,y:y-26,vy:-66,life:.8,text:'Сшибка',size:21,color:'#efce92'});
+        }
+      }}}
 }
 function hit(att,vic,s,head){
   const w=att.W;if(!w||vic.inv>0)return;
@@ -555,6 +585,15 @@ function hit(att,vic,s,head){
 function damage(vic,dmg,att,x,y){
   if(mode==='train'&&att===player&&vic.kind==='dummy'&&dmg>=5)markTrialHit(vic);
   vic.hp-=dmg;vic.hurt=0.35;vic.lastHitT=time;vic.squash=Math.min(0.25,0.06+dmg*0.004);
+  if(att&&att.head&&dmg>=9&&vic.kind!=='bag'){
+    att.head.stainedUntil=time+3.5;
+    const [vx,vy]=vel(att.head),angle=Math.atan2(vy,vx);
+    for(let i=0;i<Math.min(18,4+dmg*.24);i++){
+      const a=angle+rnd(-.62,.62),speed=rnd(130,300)+dmg*5;
+      addP({type:'spray',x,y,vx:Math.cos(a)*speed,vy:Math.sin(a)*speed-55,
+        life:rnd(.22,.62),max:.62,g:930,drag:.979,size:rnd(1.6,3.8),color:i%3===0?'#ab3430':'#651c20'});
+    }
+  }
   sparks(x,y,8+dmg*0.5|0,350+dmg*12);
   drops(x,y,SKINS[vic.skin].blood,5+dmg/3|0,200+dmg*6);
   addP({type:'flash',x,y,life:0.14,max:0.14,size:30+dmg*2,rgb:'255,240,215'});
@@ -688,12 +727,24 @@ function sfx(type,v){
   if(!AC||muted)return;const now=AC.currentTime;if(now-(lastSfx[type]||0)<0.04)return;lastSfx[type]=now;
   const out=AC.createGain();out.connect(AC.destination);v=clamp(v,0.05,1);
   const env=(g,a,dur)=>{g.gain.setValueAtTime(a,now);g.gain.exponentialRampToValueAtTime(0.0001,now+dur)};
-  if(type==='hit'||type==='thud'||type==='boom'){
-    const src=AC.createBufferSource();src.buffer=noiseBuf;const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=type==='boom'?600:type==='thud'?450:700+v*2200;
-    src.connect(f);f.connect(out);env(out,(type==='thud'?0.12:0.32)*v,type==='boom'?0.6:0.2);src.start(now);src.stop(now+0.6);
-    const o=AC.createOscillator(),g=AC.createGain();o.frequency.setValueAtTime(type==='boom'?140:95,now);o.frequency.exponentialRampToValueAtTime(32,now+0.25);o.connect(g);g.connect(AC.destination);env(g,0.5*v,0.28);o.start(now);o.stop(now+0.32);
-  }else if(type==='clash'){
-    for(const fr of[1180,1770,2630]){const o=AC.createOscillator();o.type='triangle';o.frequency.value=fr*rnd(0.97,1.03);o.connect(out);o.start(now);o.stop(now+0.45)}env(out,0.09*v,0.4);
+  if(['clash','hit','thud','boom'].includes(type)){
+    const boom=type==='boom',metal=type==='clash',soft=type==='thud';
+    const duration=boom ? .74 : metal ? .36 : .24,pitch=rnd(.9,1.08);
+    // A short midrange crack carries on phone speakers; the low sweep carries the weight.
+    const impactBus=AC.createDynamicsCompressor();impactBus.threshold.value=-14;impactBus.ratio.value=5;
+    impactBus.connect(out);
+    const layer=(start,end,amp,decay,wave)=>{
+      const o=AC.createOscillator(),g=AC.createGain();o.type=wave;
+      o.frequency.setValueAtTime(start*pitch,now);o.frequency.exponentialRampToValueAtTime(end*pitch,now+decay);
+      o.connect(g);g.connect(impactBus);env(g,amp*v,decay);o.start(now);o.stop(now+decay+.01);
+    };
+    layer(boom?155:metal?198:132,boom?34:49,soft ? .34 : .78,duration,'sine');
+    layer(metal?380:215,metal?128:83,soft ? .1 : .28,duration*.68,'triangle');
+    const src=AC.createBufferSource(),filter=AC.createBiquadFilter(),gain=AC.createGain();
+    src.buffer=noiseBuf;src.loop=true;filter.type='lowpass';filter.Q.value=.7;
+    filter.frequency.setValueAtTime(metal?3400:soft?900:2300,now);filter.frequency.exponentialRampToValueAtTime(175,now+duration);
+    src.connect(filter);filter.connect(gain);gain.connect(impactBus);env(gain,(soft ? .22 : .78)*v,duration);
+    src.start(now);src.stop(now+duration+.02);src.onended=()=>{impactBus.disconnect();out.disconnect()};
   }else if(type==='fire'){
     const o=AC.createOscillator();o.type='sawtooth';o.frequency.setValueAtTime(380,now);o.frequency.exponentialRampToValueAtTime(90,now+0.2);const f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=1000;o.connect(f);f.connect(out);env(out,0.1,0.22);o.start(now);o.stop(now+0.24);
   }else if(type==='dash'){
@@ -708,7 +759,7 @@ const ARS=0.5;const arenaCv=document.createElement('canvas');let wallPat=null;
 function bakeArena(A){
   arenaCv.width=Math.ceil(AW*ARS);arenaCv.height=Math.ceil(AH*ARS);wallPat=null;
   const c=arenaCv.getContext('2d');c.setTransform(ARS,0,0,ARS,0,0);c.clearRect(0,0,AW,AH);
-  if(A.gen){ // открытая арена: только рамка и летающие камни поверх картинки
+  if(A.gen||A.plate){ // открытая арена: только рамка и летающие камни поверх картинки
     c.lineWidth=2;c.strokeStyle='rgba(212,178,106,0.5)';c.strokeRect(1,1,AW-2,AH-2);
   }else{
   const wallT=texTint('bricks2',1.0,'#727b68',0.26);
@@ -770,7 +821,7 @@ function drawArenaLayers(){
   const vw=VW/zoom/2+60,vh=VH/zoom/2+60,x0=Math.max(0,cam.x-vw),y0=Math.max(0,cam.y-vh),x1=Math.min(AW,cam.x+vw),y1=Math.min(AH,cam.y+vh);
   if(wallPat&&x1>x0&&y1>y0){ctx.fillStyle='#0f0c14';ctx.fillRect(x0,y0,x1-x0,y1-y0);ctx.fillStyle=wallPat;ctx.fillRect(x0,y0,x1-x0,y1-y0)}
   ctx.drawImage(arenaCv,0,0,AW,AH);
-  if(ARENA.id==='zal')spiralArt.hall(ctx,x0,y0,x1,y1,AW,AH);
+  if(ARENA.id==='zal'&&!ARENA.plate)spiralArt.hall(ctx,x0,y0,x1,y1,AW,AH);
   spiralArt.atmosphere(ctx,ARENA.id,cam.x-vw,cam.y-vh,vw*2,vh*2);
   for(const p of PILLARS)if(p.spr&&Math.abs(p.x-cam.x)<vw+p.so&&Math.abs(p.y-cam.y)<vh+p.so)ctx.drawImage(p.spr,p.ox-p.so,p.oy-p.so)}
 bakeArena(ARENA);texReady.then(()=>bakeArena(ARENA)); // перепечь, когда загрузились фото-текстуры
@@ -854,7 +905,7 @@ function trapLights(){for(const z of TRAPS.zones){for(let x=z.x+150;x<z.x+z.w;x+
 function setArena(id){ARENA=id==='random'?pick(ARENAS):ARENAS.find(a=>a.id===id)||ARENAS[0];bakeArena(ARENA);setTraps()}
 setTraps();
 // фон-картинка с параллаксом: движется медленнее камеры, чуть больше арены
-function drawArenaBg(){if(ARENA.gen&&!ARENA.img)ARENA.img=ARENA.gen();const im=ARENA.img;if(!im)return;
+function drawArenaBg(){if(!ARENA.plate&&ARENA.gen&&!ARENA.img)ARENA.img=ARENA.gen();const im=ARENA.plate||ARENA.img;if(!im)return;
   ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);
   const k=Math.max(VW*1.35/im.width,VH*1.35/im.height),dw=im.width*k,dh=im.height*k;
   const u=clamp(cam.x/AW,0,1),v=clamp(cam.y/AH,0,1);const x=(VW-dw)*u,y=(VH-dh)*v;
@@ -935,7 +986,7 @@ function drawChain(f){
 }
 function headDanger(f){const[vx,vy]=vel(f.head);return clamp((Math.hypot(vx,vy)-f.W.thr)/1200,0,1)}
 function drawHeadBase(f){
-  if(ICONW[f.weaponId]&&ICONW[f.weaponId].ok){const h=f.head;ctx.save();ctx.translate(h.x,h.y);iconWeapon(ctx,f.weaponId,h.r,ICONW[f.weaponId].spin?f.spin*2.5:wDir(f));ctx.restore();return}
+  if(ICONW[f.weaponId]&&ICONW[f.weaponId].ok){const h=f.head;ctx.save();ctx.translate(h.x,h.y);iconWeapon(ctx,f.weaponId,h.r,ICONW[f.weaponId].spin?f.spin*2.5:wDir(f),1,h.stainedUntil>time);ctx.restore();return}
   const h=f.head,r=h.r;ctx.save();ctx.translate(h.x,h.y);
   if(f.weaponId==='gira'){
     for(let i=0;i<8;i++){ctx.save();ctx.rotate(f.spin+i*Math.PI/4);
@@ -1045,6 +1096,7 @@ function render(dt){
   for(const p of projs){const g=ctx.createRadialGradient(p.x,p.y,0,p.x,p.y,p.r);g.addColorStop(0,'#3a1a0a');g.addColorStop(1,'#120604');ctx.fillStyle=g;ctx.beginPath();ctx.arc(p.x,p.y,p.r*0.8,0,7);ctx.fill()}
   for(const p of parts){const al=clamp(p.life/p.max,0,1);
     if(p.type==='smoke'){const sz=p.size*2.2;ctx.globalAlpha=al*0.8;ctx.drawImage(softSpr(p.color,'smoke'),p.x-sz/2,p.y-sz/2,sz,sz);ctx.globalAlpha=1}
+    else if(p.type==='spray'){ctx.save();ctx.translate(p.x,p.y);ctx.rotate(Math.atan2(p.vy,p.vx));ctx.globalAlpha=al;ctx.fillStyle=p.color;ctx.beginPath();ctx.ellipse(0,0,p.size+Math.min(10,Math.hypot(p.vx,p.vy)*.012),p.size,0,0,Math.PI*2);ctx.fill();ctx.restore()}
     else if(p.type==='drop'){ctx.globalAlpha=al;ctx.fillStyle=p.color;ctx.beginPath();ctx.ellipse(p.x,p.y,p.size,p.size*0.75,Math.atan2(p.vy,p.vx),0,7);ctx.fill();ctx.globalAlpha=1}
     else if(p.type==='chunk'){ctx.globalAlpha=al;ctx.save();ctx.translate(p.x,p.y);ctx.rotate(p.a||0);const z=p.size;ctx.fillStyle=p.color;ctx.beginPath();ctx.moveTo(-z,-z*0.3);ctx.lineTo(-z*0.2,-z*0.8);ctx.lineTo(z,-z*0.2);ctx.lineTo(z*0.4,z*0.7);ctx.lineTo(-z*0.6,z*0.5);ctx.closePath();ctx.fill();ctx.fillStyle='rgba(255,255,255,0.18)';ctx.beginPath();ctx.moveTo(-z,-z*0.3);ctx.lineTo(-z*0.2,-z*0.8);ctx.lineTo(z*0.1,-z*0.3);ctx.closePath();ctx.fill();ctx.restore();ctx.globalAlpha=1}}
   // освещение
@@ -1083,10 +1135,6 @@ function render(dt){
   if(mode==='horde'&&window.hordeDraw)hordeDraw(1);
   for(const h of HOOKS.draw)h(1);
   ctx.globalCompositeOperation='source-over';
-  // прицел игрока
-  if(player&&player.alive&&!paused){const b=player.body,ax=aim.x,ay=aim.y,L=Math.hypot(ax-b.x,ay-b.y);
-    if(L>LEASH*0.85){ctx.strokeStyle=`rgba(212,178,106,${clamp((L/LEASH-0.85)*3,0,0.5)})`;ctx.lineWidth=1.5;ctx.setLineDash([4,8]);ctx.beginPath();ctx.arc(b.x,b.y,LEASH,0,7);ctx.stroke();ctx.setLineDash([])}
-    if(L>6){ctx.strokeStyle='rgba(240,225,195,0.55)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(ax,ay,5,0,7);ctx.stroke()}}
   // имена и здоровье
   ctx.textAlign='center';ctx.textBaseline='bottom';ctx.font='600 12px Segoe UI, Arial';
   // компактно и только нужное: свой боец, раненые, недавно задетые и ближайшие; имена не налезают друг на друга
@@ -1222,7 +1270,7 @@ function frame(now){
 }
 requestAnimationFrame(frame);
 </script>
-<script src="armory.js"></script>
+<script src="armory.js?v=2.5"></script>
 <script src="horde.js"></script>
 <script src="ffa.js"></script>
 <script src="abilities.js"></script>
