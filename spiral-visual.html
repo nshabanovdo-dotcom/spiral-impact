@@ -615,6 +615,20 @@ function hexRgb(h){const n=parseInt(h.slice(1),16);return((n>>16)&255)+','+((n>>
 
 // ---------- Звук ----------
 let AC=null,noiseBuf=null,muted=false;const lastSfx={};
+let battleMusic=null;
+function syncBattleMusic(){
+  if(muted||!started||paused||document.hidden){
+    if(battleMusic)battleMusic.pause();
+    return;
+  }
+  if(!battleMusic){
+    battleMusic=new Audio('art/audio/quiet-courtyard.mp3');
+    battleMusic.loop=true;
+    battleMusic.volume=0.46;
+  }
+  battleMusic.play().catch(()=>{});
+}
+document.addEventListener('visibilitychange',syncBattleMusic);
 function initAudio(){if(AC)return;try{AC=new(window.AudioContext||window.webkitAudioContext)();noiseBuf=AC.createBuffer(1,AC.sampleRate*0.5,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}catch(e){AC=null}}
 function sfx(type,v){
   if(!AC||muted)return;const now=AC.currentTime;if(now-(lastSfx[type]||0)<0.04)return;lastSfx[type]=now;
@@ -1103,15 +1117,15 @@ addEventListener('keydown',e=>{
   if(e.code==='Digit1')player.setWeapon(LOADOUT()[0]);
   if(e.code==='Digit2')player.setWeapon(LOADOUT()[1]);
   if(e.code==='Digit3')player.setWeapon(LOADOUT()[2]);
-  if(e.code==='KeyM')muted=!muted;
+  if(e.code==='KeyM'){muted=!muted;syncBattleMusic()}
   if(e.code==='BracketLeft')setSens(sens-0.1);
   if(e.code==='BracketRight')setSens(sens+0.1);
 });
 
 // ---------- Меню ----------
 const menu=document.getElementById('menu');
-function showMenu(){paused=true;menu.classList.remove('hidden');cv.style.cursor='default';document.getElementById('resume').style.display=started?'inline-block':'none';mouse.down=false;if(document.pointerLockElement)document.exitPointerLock()}
-function hideMenu(){paused=false;menu.classList.add('hidden');cv.style.cursor='none';lockPointer()}
+function showMenu(){paused=true;menu.classList.remove('hidden');cv.style.cursor='default';document.getElementById('resume').style.display=started?'inline-block':'none';mouse.down=false;syncBattleMusic();if(document.pointerLockElement)document.exitPointerLock()}
+function hideMenu(){paused=false;menu.classList.add('hidden');cv.style.cursor='none';syncBattleMusic();lockPointer()}
 function makeChoices(id,items,key){
   const box=document.getElementById(id);box.innerHTML='';
   items.forEach(it=>{const d=document.createElement('div');d.className='choice'+(sel[key]===it.value?' sel':'');
