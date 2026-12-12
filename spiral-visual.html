@@ -52,7 +52,7 @@ input[type=text]{background:#121812;border-color:#53564a}
 <div id="menu">
   <div class="panel">
     <h1 class="logo">Spiral Impact<span id="ver"></span></h1>
-    <div class="sub">Прототип физики оружия на цепи · бои с ботами без сервера</div>
+    <div class="sub">Раскрутите оружие движением мыши и ударьте противника на замахе.</div>
     <div class="row"><div class="label">Имя</div><input type="text" id="name" maxlength="14" value="Игрок"></div>
     <div class="row"><div class="label">Морда</div><div class="choices" id="skins"></div></div>
     <div class="row"><div class="label">Оружие (в бою клавиши 1 / 2 / 3)</div><div class="choices" id="weapons"></div></div>
@@ -61,6 +61,7 @@ input[type=text]{background:#121812;border-color:#53564a}
     <div class="row"><div class="label">Боты</div><div class="choices" id="diffs"></div></div>
     <div class="row"><div class="label">Чувствительность мыши (в бою клавиши [ и ])</div><input type="range" id="sens" min="0.2" max="3" step="0.05"> <span id="sensv"></span></div>
     <div class="row"><div class="label">Скорость игры</div><input type="range" id="gspeed" min="0.3" max="1" step="0.05"> <span id="gspeedv" style="display:inline-block;width:46px;text-align:right;color:#e9d8ae;font-weight:600"></span></div>
+    <div class="row"><label class="label" for="musicVolume">Громкость музыки</label><input id="musicVolume" type="range" min="0" max="100"></div>
     <button class="btn" id="start" disabled style="opacity:.5">Загрузка…</button><button class="btn alt" id="resume" style="display:none">Продолжить</button><button class="btn alt" id="armoryBtn">Склад оружия</button>
     <div class="help" style="font-size:11px;margin-top:6px;color:#6f6656">Портреты орков: <a href="https://coraxdigitalart.itch.io/200-free-realistic-orc-hero-fantasy-character-portrait" target="_blank" rel="noopener" style="color:#a8946a">Corax Digital Art</a>. Оружие: Angel Weapons (cethiel, CC0), Fantasy sword set (Melissa Krautheim, CC0), Mace «Devil Star» (Hansjörg Malthaner, <a href="http://opengameart.org/users/varkalandar" target="_blank" rel="noopener" style="color:#a8946a">varkalandar</a>, CC-BY). Демон: Flare sprite sheets (CC0). Часть оружия и монстры (виверны, минотавр): <a href="https://github.com/flareteam/flare-game" target="_blank" rel="noopener" style="color:#a8946a">Flare</a>, CC BY-SA 3.0. Текстуры: WRAD Textures, CC0. Остальные лицензии — в art/LICENSES.md.</div>
     <div class="help">
@@ -291,6 +292,7 @@ const sel={skin:0,weapon:'gira',mode:'train',diff:1,arena:'random'};
 const DIFFS=[{name:'Лёгкие',k:0.55,react:0.5},{name:'Нормальные',k:0.85,react:0.28},{name:'Злые',k:1.0,react:0.14}];
 
 function spawnPoint(f){
+  if(mode==="train" && f===player)return {x:1290,y:600};
   if(f.anchor)return f.anchor;
   for(let tries=0;tries<20;tries++){
     const x=f.team==='blue'?rnd(300,AW*0.4):AW-rnd(300,AW*0.4),y=rnd(300,AH-300);
@@ -300,7 +302,48 @@ function spawnPoint(f){
 }
 function respawn(f){const p=spawnPoint(f);f.spawnAt(p.x,p.y);if(f===player){aim.x=f.body.x;aim.y=f.body.y}}
 
+const trialHits=new Set();
+let trialStart=null,trialFinish=null,trialBest=Number(lsGet('spiral_trial_time'))||0;
+function markTrialHit(vic){
+  if(trialFinish!==null){
+    if(time<trialStart+trialFinish+2)return;
+    trialHits.clear();trialStart=null;trialFinish=null;
+  }
+  if(trialHits.has(vic.id))return;
+  trialHits.add(vic.id);
+  if(trialStart===null)trialStart=time;
+  if(trialHits.size===3){
+    trialFinish=time-trialStart;
+    if(!trialBest||trialFinish<trialBest){trialBest=trialFinish;lsSet('spiral_trial_time',trialBest)}
+  }
+}
+function drawTrial(){
+  if(mode!=='train'||!player.alive)return;
+  const target=fighters.filter(f=>f.alive&&f.kind==='dummy'&&!trialHits.has(f.id))
+    .sort((a,b)=>Math.hypot(a.body.x-player.body.x,a.body.y-player.body.y)-Math.hypot(b.body.x-player.body.x,b.body.y-player.body.y))[0];
+  ctx.save();
+  if(target){
+    const dx=(target.body.x-cam.x)*zoom,dy=(target.body.y-cam.y)*zoom;
+    const scale=Math.min(1,(VW*.5-48)/(Math.abs(dx)||1),(VH*.5-94)/(Math.abs(dy)||1));
+    const x=VW/2+dx*scale,y=VH/2+dy*scale;
+    ctx.translate(x,y);ctx.strokeStyle='#e3c88b';ctx.lineWidth=2;
+    if(scale<1){
+      ctx.rotate(Math.atan2(dy,dx));ctx.beginPath();ctx.moveTo(-8,-6);ctx.lineTo(1,0);ctx.lineTo(-8,6);ctx.stroke();
+    }else{
+      const r=target.body.r*zoom+10;
+      for(let i=0;i<4;i++){const a=i*Math.PI/2+rt*.45;ctx.beginPath();ctx.arc(0,0,r,a,a+.48);ctx.stroke()}
+    }
+  }
+  ctx.restore();ctx.save();
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='600 14px Segoe UI, Arial';
+  const label=trialFinish!==null?'Круг пройден · '+trialFinish.toFixed(1)+' с':('Печати   '+trialHits.size+' / 3');
+  const hint=trialFinish!==null?'Рекорд '+trialBest.toFixed(1)+' с · Ударьте для повтора':trialStart===null?'Ударьте отмеченную мишень на 5 урона':'Поразите оставшиеся мишени';
+  panel(VW/2-114,12,228,48);ctx.fillStyle='#f0ddb3';ctx.fillText(label,VW/2,27);
+  ctx.font='12px Segoe UI, Arial';ctx.fillStyle='#ccbfa7';ctx.fillText(hint,VW/2,45);
+  ctx.restore();
+}
 function startGame(){
+  trialHits.clear();trialStart=null;trialFinish=null;
   fighters=[];projs=[];parts=[];nums=[];feed=[];score={blue:0,red:0};winner=null;stats={last:0,best:0};time=0;
   mode=sel.mode;setArena(sel.arena);
   const names=[...BOT_NAMES].sort(()=>Math.random()-.5);const nm=()=>names.pop()||'Бот';const df=sel.diff;
@@ -399,7 +442,8 @@ function control(f){
     aim.x=clamp(aim.x,b.r,AW-b.r);aim.y=clamp(aim.y,b.r,AH-b.r);
     let ox=aim.x-b.x,oy=aim.y-b.y;const L=Math.hypot(ox,oy);
     if(L>LEASH){ox*=LEASH/L;oy*=LEASH/L;if(locked){aim.x=b.x+ox;aim.y=b.y+oy}}
-    const[vx,vy]=vel(b);let ax=ox*KP-vx*KD,ay=oy*KP-vy*KD;const A=Math.hypot(ax,ay);if(A>AMAX){ax*=AMAX/A;ay*=AMAX/A}
+    const[vx,vy]=vel(b);let ax=ox*620-vx*44,ay=oy*620-vy*44;
+    const A=Math.hypot(ax,ay),limit=30000;if(A>limit){ax*=limit/A;ay*=limit/A}
     f.ax=ax;f.ay=ay;f.wantFire=mouse.down;
     if(keys.dash){keys.dash=false;f.wantDash=true}
     const sp=Math.hypot(vx,vy)||1;f.look=[vx/sp*Math.min(1,sp/400),vy/sp*Math.min(1,sp/400)];
@@ -509,6 +553,7 @@ function hit(att,vic,s,head){
   damage(vic,dmg,att,x,y);
 }
 function damage(vic,dmg,att,x,y){
+  if(mode==='train'&&att===player&&vic.kind==='dummy'&&dmg>=5)markTrialHit(vic);
   vic.hp-=dmg;vic.hurt=0.35;vic.lastHitT=time;vic.squash=Math.min(0.25,0.06+dmg*0.004);
   sparks(x,y,8+dmg*0.5|0,350+dmg*12);
   drops(x,y,SKINS[vic.skin].blood,5+dmg/3|0,200+dmg*6);
@@ -616,15 +661,24 @@ function hexRgb(h){const n=parseInt(h.slice(1),16);return((n>>16)&255)+','+((n>>
 // ---------- Звук ----------
 let AC=null,noiseBuf=null,muted=false;const lastSfx={};
 let battleMusic=null;
+const savedMusic=lsGet('spiral_music_volume');
+let musicVolume=savedMusic===null ? 0.38 : clamp(Number(savedMusic)||0,0,1);
+const musicSlider=document.getElementById('musicVolume');
+musicSlider.value=Math.round(musicVolume*100);
+musicSlider.oninput=()=>{
+  musicVolume=Number(musicSlider.value)/100;
+  lsSet('spiral_music_volume',musicVolume);
+  if(battleMusic)battleMusic.volume=musicVolume;
+};
 function syncBattleMusic(){
   if(muted||!started||paused||document.hidden){
     if(battleMusic)battleMusic.pause();
     return;
   }
   if(!battleMusic){
-    battleMusic=new Audio('art/audio/quiet-courtyard.mp3');
+    battleMusic=new Audio('art/audio/moonlit-iron.mp3');
     battleMusic.loop=true;
-    battleMusic.volume=0.46;
+    battleMusic.volume=musicVolume;
   }
   battleMusic.play().catch(()=>{});
 }
@@ -1091,6 +1145,7 @@ function drawHUD(){
   ctx.textAlign='right';ctx.font='600 13px Segoe UI, Arial';
   feed.forEach((e,i)=>{if(time-e.t>6)return;const y=20+i*22;const vw=ctx.measureText(e.v).width;ctx.fillStyle=e.cv;ctx.fillText(e.v,VW-18,y);ctx.fillStyle='#8f8573';ctx.fillText(' ⚔ ',VW-18-vw,y);const sw=ctx.measureText(' ⚔ ').width;ctx.fillStyle=e.ca;ctx.fillText(e.a,VW-18-vw-sw,y)});
   drawMinimap();
+  drawTrial();
   ctx.textAlign='left';ctx.font='600 12px Segoe UI, Arial';ctx.fillStyle='rgba(212,178,106,0.8)';ctx.fillText('Spiral Impact v'+VERSION,14,VH-42);
   ctx.textAlign='left';ctx.font='11.5px Segoe UI, Arial';ctx.fillStyle='rgba(168,148,106,0.7)';ctx.fillText(window.TOUCH?'Палец: полёт и раскрутка · кнопки справа: рывок, способность, огонь · слоты оружия внизу':'Мышь: полёт · ЛКМ: огонь · Пробел: рывок · E / ПКМ: способность · 1/2/3: оружие · H: подсказки · M: звук'+(muted?' (выкл)':'')+' · Esc: меню',14,VH-22);
   ctx.textAlign='center';
@@ -1105,7 +1160,13 @@ function drawHUD(){
 function lockPointer(){if(!cv.requestPointerLock)return;try{const r=cv.requestPointerLock({unadjustedMovement:true});if(r&&r.catch)r.catch(()=>{try{const r2=cv.requestPointerLock();if(r2&&r2.catch)r2.catch(()=>{})}catch(e){}})}catch(e){try{cv.requestPointerLock()}catch(e2){}}}
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===cv;if(!locked&&started&&!paused)showMenu()});
 addEventListener('mousemove',e=>{mouse.x=e.clientX/UIS;mouse.y=e.clientY/UIS;
-  if(locked&&!paused){aim.x+=e.movementX*sens/zoom;aim.y+=e.movementY*sens/zoom}});
+  if(locked&&!paused&&player&&player.alive){
+    const b=player.body;
+    for(const [axis,delta] of [['x',e.movementX],['y',e.movementY]]){
+      if(delta*(aim[axis]-b[axis])<0)aim[axis]=b[axis];
+      aim[axis]+=delta*sens/zoom;
+    }
+  }});
 cv.addEventListener('mousedown',e=>{if(e.button===0){mouse.down=true;if(started&&!paused&&!locked)lockPointer()}});
 addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false});
 cv.addEventListener('contextmenu',e=>e.preventDefault());
